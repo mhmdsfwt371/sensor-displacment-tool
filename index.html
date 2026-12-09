@@ -1421,11 +1421,16 @@ function hmComply(z){
     okSpan:span>=rq.h*0.98,
     gapMin:Math.round(gap/60000),okGap:gap<=HM_GAP*1.05};}
 
+/* النتيجة بتتحفظ لنفس مصفوفة القراءات ونفس المدى — كانت بتترتب من الأول مع كل فريم رسم */
+const HM_MEMO=new WeakMap();
 function hmState(z){const d=hmOf(z);if(!d)return null;
-  const st=hmStats(d,trOf(z));if(!st)return null;
+  const tr=trOf(z),key=tr.t0+"|"+tr.t1+"|"+tr.h0+"|"+tr.h1+"|"+d.length;
+  const m=HM_MEMO.get(d);if(m&&m.key===key)return m.st;
+  const st=hmStats(d,tr);if(!st)return null;
   st.cmp=hmComply(z);
   st.status=st.viol===0?"ok":(st.pct<=2?"warn":"bad");
   if(st.status==="ok"&&st.cmp&&(!st.cmp.okSpan||!st.cmp.okGap))st.status="warn";
+  HM_MEMO.set(d,{key:key,st:st});
   return st;}
 
 const fmt1=x=>x==null?"—":ar((Math.round(x*10)/10).toFixed(1));
@@ -2803,7 +2808,9 @@ function fitView(){const b=contentBox(pl());if(!b)return;
   V.k=Math.min(r.width/(w*1.15),r.height/(h*1.15));
   V.x=(r.width-w*V.k)/2-b.minX*V.k;V.y=(r.height-h*V.k)/2-b.minY*V.k;render();}
 function zoomAt(sx,sy,f){const w=toWorld(sx,sy);
-  V.k=Math.max(.02,Math.min(60,V.k*f));V.x=sx-w.x*V.k;V.y=sy-w.y*V.k;render();}
+  V.k=Math.max(.02,Math.min(60,V.k*f));V.x=sx-w.x*V.k;V.y=sy-w.y*V.k;reqRender();}
+/* الماوس والعجلة ممكن يبعتوا أحداث أكتر من فريمات الشاشة — نرسم مرة واحدة كل فريم */
+let _rq=0;function reqRender(){if(!_rq)_rq=requestAnimationFrame(()=>{_rq=0;render();});}
 
 /* ================= الصور ================= */
 function shrink(im,max){
@@ -3042,14 +3049,13 @@ function smartDetect(q){
   segs.forEach(sg=>{const len=sg.h?sg.x1-sg.x0+1:sg.y1-sg.y0+1;if(len>=minRay)ext(sg);});
 
   /* ٥ — الغرف: الفراغات اللي جوه الحدود (٤ جيران) */
-  const lab=new Int32Array(N),Q=new Int32Array(N),rooms=[];let id=0;
+  const lab=new Int32Array(N),Q=new Int32Array(N),rooms=[],NB=[-1,1,-W,W];let id=0;
   const minA=BW*BH*.008;
   for(let y=B.y0+1;y<B.y1;y++)for(let x=B.x0+1;x<B.x1;x++){const i=y*W+x;
     if(bar[i]||lab[i])continue;id++;let h=0,t=0;Q[t++]=i;lab[i]=id;let n=0,x0=W,y0=H,x1=0,y1=0;
     while(h<t){const p=Q[h++],px2=p%W,py2=(p-px2)/W;n++;
       if(px2<x0)x0=px2;if(px2>x1)x1=px2;if(py2<y0)y0=py2;if(py2>y1)y1=py2;
-      const nb=[p-1,p+1,p-W,p+W];
-      for(const k of nb){if(k<0||k>=N)continue;const kx=k%W,ky=(k-kx)/W;
+      for(let o=0;o<4;o++){const k=p+NB[o];if(k<0||k>=N)continue;const kx=k%W,ky=(k-kx)/W;
         if(kx<=B.x0||kx>=B.x1||ky<=B.y0||ky>=B.y1)continue;
         if(!bar[k]&&!lab[k]){lab[k]=id;Q[t++]=k;}}}
     if(n>=minA&&x1-x0>T*2&&y1-y0>T*2)rooms.push({id,n,minX:x0,minY:y0,maxX:x1,maxY:y1});}
@@ -3061,7 +3067,9 @@ function smartDetect(q){
       if(dx<dy*.35)b[0]=a[0];else if(dy<dx*.35)b[1]=a[1];}
     return o.filter((p,i)=>{const pr=o[(i-1+n)%n];return Math.hypot(p[0]-pr[0],p[1]-pr[1])>1.5;});};
   const vis=new Uint8Array(N),outRooms=[];
-  rooms.forEach(rm=>{vis.fill(0);for(let y=rm.minY;y<=rm.maxY;y++)for(let x=rm.minX;x<=rm.maxX;x++){const i=y*W+x;if(lab[i]===rm.id)vis[i]=1;}
+  let pb=null; /* نمسح مستطيل الغرفة اللي فاتت بس، مش الصورة كلها مع كل غرفة */
+  rooms.forEach(rm=>{if(pb)for(let y=pb.minY;y<=pb.maxY;y++)vis.fill(0,y*W+pb.minX,y*W+pb.maxX+1);pb=rm;
+    for(let y=rm.minY;y<=rm.maxY;y++)for(let x=rm.minX;x<=rm.maxX;x++){const i=y*W+x;if(lab[i]===rm.id)vis[i]=1;}
     const rg={minX:rm.minX,minY:rm.minY,maxX:rm.maxX,maxY:rm.maxY,n:rm.n,vis};
     const fill=rm.n/((rm.maxX-rm.minX+1)*(rm.maxY-rm.minY+1));
     let poly=fill>.8?[[rm.minX,rm.minY],[rm.maxX+1,rm.minY],[rm.maxX+1,rm.maxY+1],[rm.minX,rm.maxY+1]]
@@ -3121,7 +3129,9 @@ function autoRooms(cb){
       if(seen[i]||m.wall[i])continue;
       const rg=region(m,x,y);
       if(!rg)continue;
-      for(let j=0;j<N;j++)if(rg.vis[j])seen[j]=1;
+      /* المنطقة كلها جوه مستطيلها — إلا لو اتقطعت (big) فنلف على الصورة كلها */
+      if(rg.big){for(let j=0;j<N;j++)if(rg.vis[j])seen[j]=1;}
+      else for(let y=rg.minY;y<=rg.maxY;y++)for(let j=y*W+rg.minX,e=y*W+rg.maxX;j<=e;j++)if(rg.vis[j])seen[j]=1;
       if(rg.big||rg.n<minA||rg.n>maxA)continue;
       const poly=regionPoly(m,rg);
       if(poly&&poly.length>=3)found.push({poly,n:rg.n});}
@@ -3244,17 +3254,17 @@ cv.addEventListener("pointermove",e=>{
       const h=hitTest(pl(),toWorld(p0.x,p0.y));
       cv.style.cursor=!h?"default":h.kind==="zone"?"pointer":"grab";}
     if(U.tool==="poly"&&U.draft.length){
-      U.pnow=snapPt(pl(),toWorld(p0.x,p0.y),U.draft[U.draft.length-1],e.shiftKey);render();}
+      U.pnow=snapPt(pl(),toWorld(p0.x,p0.y),U.draft[U.draft.length-1],e.shiftKey);reqRender();}
     return;}
   pts.set(e.pointerId,pos(e));
   if(U.pinch&&pts.size===2){const a=[...pts.values()],d=dist(a[0],a[1]);
     const c={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};zoomAt(c.x,c.y,d/U.pinch.d);U.pinch.d=d;return;}
   const p=pos(e);
   if((U.tool==="pan"||U.tool==="edit")&&U.panLast&&!U.drag){
-    V.x+=p.x-U.panLast.x;V.y+=p.y-U.panLast.y;U.panLast=p;render();}
+    V.x+=p.x-U.panLast.x;V.y+=p.y-U.panLast.y;U.panLast=p;reqRender();}
   if(U.tool==="edit"&&U.drag)dragMove(toWorld(p.x,p.y),e.shiftKey);
-  if(U.tool==="rect"&&U.rectStart){U.rectNow=snapPt(pl(),toWorld(p.x,p.y),null,e.shiftKey);render();}
-  if(U.tool==="wall"&&U.wlast){U.wnow=snapPt(pl(),toWorld(p.x,p.y),U.wlast,e.shiftKey);render();}});
+  if(U.tool==="rect"&&U.rectStart){U.rectNow=snapPt(pl(),toWorld(p.x,p.y),null,e.shiftKey);reqRender();}
+  if(U.tool==="wall"&&U.wlast){U.wnow=snapPt(pl(),toWorld(p.x,p.y),U.wlast,e.shiftKey);reqRender();}});
 function endP(e){pts.delete(e.pointerId);if(pts.size<2)U.pinch=null;
   if(U.tool==="edit"&&U.drag)dragEnd();
   U.panLast=null;
@@ -3502,7 +3512,7 @@ function dragMove(w,free){
       mx=(dr.x1+dr.x2)/2,my=(dr.y1+dr.y2)/2,
       sh=(w.x-mx)*ux+(w.y-my)*uy;
     dr.x1+=ux*sh;dr.y1+=uy*sh;dr.x2+=ux*sh;dr.y2+=uy*sh;}
-  d.last=w;render();}
+  d.last=w;reqRender();}
 function dragEnd(){
   const q=pl(),d=U.drag;U.drag=null;U.snapped=false;
   cv.style.cursor=U.tool==="edit"?"default":"crosshair";
