@@ -1879,9 +1879,11 @@ function t3dispose(o){o.traverse(x=>{
     if(m.map)m.map.dispose();m.dispose();});}});}
 function t3ensure(){
   if(T3.ok||!window.THREE)return;
-  T3.ren=new THREE.WebGLRenderer({canvas:cv3,antialias:true,preserveDrawingBuffer:true});
-  T3.ren.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  T3.ren=new THREE.WebGLRenderer({canvas:cv3,antialias:true});
+  T3.ren.setPixelRatio(Math.min(COARSE?1.5:2,window.devicePixelRatio||1));
   T3.ren.shadowMap.enabled=true;T3.ren.shadowMap.type=THREE.PCFSoftShadowMap;
+  /* الظلال ثابتة (الشمس والمجسم ما بيتحركوش مع الكاميرا) — بتترسم مرة مع كل بناء مش كل فريم */
+  T3.ren.shadowMap.autoUpdate=false;
   T3.scene=new THREE.Scene();
   T3.cam=new THREE.PerspectiveCamera(42,1,.1,4000);
   T3.amb=new THREE.AmbientLight(0xffffff,.55);T3.scene.add(T3.amb);
@@ -1911,6 +1913,7 @@ function t3build(q){
   grid.position.set(W/2,0,D/2);T3.root.add(grid);
   T3.sun.position.set(W/2+R,R*1.15,D/2-R*.7);
   T3.sun.target.position.copy(T3.center);T3.root.add(T3.sun.target);
+  T3.ren.shadowMap.needsUpdate=true;
   const sh=T3.sun.shadow.camera;sh.left=-R*1.2;sh.right=R*1.2;sh.top=R*1.2;sh.bottom=-R*1.2;sh.far=R*5;
   T3.dims=new THREE.Group();T3.dims.visible=V3.dims;T3.root.add(T3.dims);
   const hm=(P.hm&&P.hm.on);
@@ -2049,8 +2052,9 @@ function t3build(q){
 function t3fit(){
   if(!T3.ok||!T3.center)return;
   const r=cv3.getBoundingClientRect();
-  T3.ren.setSize(r.width,r.height,false);
-  T3.cam.aspect=r.width/Math.max(1,r.height);T3.cam.updateProjectionMatrix();
+  if(r.width!==T3._w||r.height!==T3._h){T3._w=r.width;T3._h=r.height;
+    T3.ren.setSize(r.width,r.height,false);
+    T3.cam.aspect=r.width/Math.max(1,r.height);T3.cam.updateProjectionMatrix();}
   const Wk=V3.walk;
   if(Wk.on){if(T3.cam.fov!==70){T3.cam.fov=70;T3.cam.updateProjectionMatrix();}
     const cp=Math.cos(Wk.pitch);T3.cam.position.set(Wk.x,Wk.y,Wk.z);
@@ -2157,13 +2161,15 @@ dial3.addEventListener("pointermove",e=>{
     dial3._on=false;}));
 dial3.addEventListener("wheel",e=>{e.preventDefault();
   V3.rot=(V3.rot+(e.deltaY<0?-2:2)+360)%360;
-  rngRot.value=Math.round(V3.rot);v3draw();},{passive:false});
+  rngRot.value=Math.round(V3.rot);v3req();},{passive:false});
 dial3.addEventListener("dblclick",e=>{
   const r=dial3.getBoundingClientRect(),rad=r.width/2;
   if(Math.hypot(e.clientX-r.left-rad,e.clientY-r.top-rad)<=rad*.32){
     dial3Slot("bs");return;}                 /* دبل كليك على المنتصف = رجوع لمكانها */
   V3.rot=35;rngRot.value=35;v3draw();});
 
+/* طلبات الرسم المتكررة (عجلة، سحب، سلايدر) تتجمع في رسمة واحدة كل فريم */
+let v3q=0;function v3req(){if(!v3q)v3q=requestAnimationFrame(()=>{v3q=0;v3draw();});}
 function v3draw(){
   if(V3.on&&T3.ok){if(T3.dims)T3.dims.visible=V3.dims&&!V3.walk.on;
     (T3.lbls||[]).forEach(s=>{s.visible=!V3.walk.on;});t3fit();t3render();}
@@ -2795,7 +2801,10 @@ function readOutput(f){
   rd.readAsArrayBuffer(f);}
 
 function resize(){const r=cv.getBoundingClientRect();
-  cv.width=Math.max(1,Math.round(r.width*dpr));cv.height=Math.max(1,Math.round(r.height*dpr));render();}
+  cv.width=Math.max(1,Math.round(r.width*dpr));cv.height=Math.max(1,Math.round(r.height*dpr));
+  /* في 3D: تغيير المقاس مش محتاج بناء المجسم من الأول — بس إعادة رسم */
+  if(V3.on&&T3.ok&&T3.center&&document.body.classList.contains("v3gl")){v3req();return;}
+  render();}
 new ResizeObserver(resize).observe(cv);
 function toWorld(sx,sy){return{x:(sx-V.x)/V.k,y:(sy-V.y)/V.k};}
 function fitView(){const b=contentBox(pl());if(!b)return;
@@ -3275,22 +3284,22 @@ function endP(e){pts.delete(e.pointerId);if(pts.size<2)U.pinch=null;
       pt.x=e.clientX;pt.y=e.clientY;
       const ks=Object.keys(V3._p);
       if(ks.length>=2&&V3._pz){const a=V3._p[ks[0]],b2=V3._p[ks[1]];
-        V3.z=Math.min(8,Math.max(.3,V3._pz.z*Math.hypot(a.x-b2.x,a.y-b2.y)/Math.max(1,V3._pz.d)));v3draw();}
+        V3.z=Math.min(8,Math.max(.3,V3._pz.z*Math.hypot(a.x-b2.x,a.y-b2.y)/Math.max(1,V3._pz.d)));v3req();}
       else if(V3._d){const dx=e.clientX-V3._d.x,dy=e.clientY-V3._d.y;
         if(V3.walk.on){V3.walk.yaw=V3._d.yaw-dx*.0055;
-          V3.walk.pitch=Math.max(-1.35,Math.min(1.35,V3._d.pitch+dy*.0045));v3draw();}
+          V3.walk.pitch=Math.max(-1.35,Math.min(1.35,V3._d.pitch+dy*.0045));v3req();}
         else if(V3._d.pan){const r=cv3.getBoundingClientRect(),az=V3.rot*Math.PI/180,k=T3.R*2.6/V3.z/Math.max(200,r.height);
-          V3.px=V3._d.px-(dx*Math.cos(az)+dy*Math.sin(az))*k;V3.pz=V3._d.pz-(-dx*Math.sin(az)+dy*Math.cos(az))*k;v3draw();}
+          V3.px=V3._d.px-(dx*Math.cos(az)+dy*Math.sin(az))*k;V3.pz=V3._d.pz-(-dx*Math.sin(az)+dy*Math.cos(az))*k;v3req();}
         else{V3.rot=(V3._d.r+dx*.45+360)%360;
           V3.tilt=Math.min(1,Math.max(.02,V3._d.t+dy*.0035));
-          rngRot.value=Math.round(V3.rot);rngTilt.value=Math.round(V3.tilt*100);v3draw();}}}
+          rngRot.value=Math.round(V3.rot);rngTilt.value=Math.round(V3.tilt*100);v3req();}}}
     else{delete V3._p[e.pointerId];V3._pz=null;
       const ks=Object.keys(V3._p);
       V3._d=ks.length===1?{x:V3._p[ks[0]].x,y:V3._p[ks[0]].y,r:V3.rot,t:V3.tilt}:null;}
   },{passive:false}));
 cv3.addEventListener("wheel",e=>{e.preventDefault();
   if(V3.walk.on){walkStep(e.deltaY<0?.6:-.6,0);return;}
-  V3.z=Math.min(8,Math.max(.3,V3.z*(e.deltaY<0?1.1:1/1.1)));v3draw();},{passive:false});
+  V3.z=Math.min(8,Math.max(.3,V3.z*(e.deltaY<0?1.1:1/1.1)));v3req();},{passive:false});
 cv3.addEventListener("contextmenu",e=>e.preventDefault());
 /* ===== تجوّل جوه المجسم: كاميرا بارتفاع العين، ومشي بيصطدم بالحيطان ويعدّي من الأبواب ===== */
 function walkWallHit(x,z){const L2=T3.wallsM||[];
@@ -3348,8 +3357,8 @@ cv3.addEventListener("dblclick",e=>{if(!T3.ok)return;const f=floorAt(e.clientX,e
 /* بيانات الجهاز بالماوس في الـ 3D */
 cv3.addEventListener("pointermove",e=>{if(!T3.ok||e.pointerType!=="mouse"||e.buttons||!T3.pick||!T3.pick.length){
     if(U.tipHover&&V3.on){U.tipHover=null;updTip();}return;}
-  const r=cv3.getBoundingClientRect(),rc=new THREE.Raycaster();
-  rc.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),T3.cam);
+  const r=cv3.getBoundingClientRect(),rc=T3._rc||(T3._rc=new THREE.Raycaster()),mv=T3._mv||(T3._mv=new THREE.Vector2());
+  rc.setFromCamera(mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),T3.cam);
   const hit=rc.intersectObjects(T3.pick,true)[0];let o=hit&&hit.object;
   while(o&&!o.userData.ref)o=o.parent;
   U.tipHover=o?o.userData.ref:null;updTip(e.clientX,e.clientY);});
@@ -5608,8 +5617,8 @@ document.querySelectorAll("#segView button").forEach(b=>b.onclick=()=>{
   if(!on){document.body.classList.remove("v3gl");if(V3.walk.on)walkSet(false);}
   if(on){LOG("evView","3D");if(!V3._hinted){V3._hinted=1;setTimeout(()=>toast(t("orbHint")),400);}}
   render();});
-rngRot.oninput=()=>{V3.rot=+rngRot.value;v3draw();};
-rngTilt.oninput=()=>{V3.tilt=+rngTilt.value/100;v3draw();};
+rngRot.oninput=()=>{V3.rot=+rngRot.value;v3req();};
+rngTilt.oninput=()=>{V3.tilt=+rngTilt.value/100;v3req();};
 btnZ3p.onclick=()=>{if(V3.walk.on){walkStep(1.2,0);return;}V3.z=Math.min(8,V3.z*1.18);v3draw();};
 btnZ3m.onclick=()=>{if(V3.walk.on){walkStep(-1.2,0);return;}V3.z=Math.max(.3,V3.z/1.18);v3draw();};
 btnDims.onclick=()=>{V3.dims=!V3.dims;btnDims.classList.toggle("on",V3.dims);v3draw();};
