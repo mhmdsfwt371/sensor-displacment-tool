@@ -441,7 +441,6 @@ html[data-theme="light"] .per input::-webkit-calendar-picker-indicator{filter:no
   #dial3.p-be{bottom:calc(84px + env(safe-area-inset-bottom))}
 }
 </style>
-<script src="three.min.js"></script>
 </head>
 <body>
 
@@ -2751,6 +2750,17 @@ function regSheets(q){
     g.textAlign="right";g.direction=rtl?"rtl":"ltr";g.fillText(t("rgPage")+" "+ar(pg+1)+" / "+ar(pages),W-M,H-M/2);
     out.push(c);}
   return out;}
+/* محرك 3D (٦٠٠ ك.ب) مش لازم لأول رسمة — بيتحمّل في الخلفية بعد ما الصفحة تفتح،
+   أو فورًا لو المستخدم طلب 3D أو تصدير قبل ما يخلص. لو فشل، الرسم اليدوي شغال. */
+let T3_TRY=null;
+function need3D(){if(window.THREE)return Promise.resolve();
+  if(!T3_TRY)T3_TRY=new Promise(res=>{const s=document.createElement("script");s.src="three.min.js";
+    s.onload=res;s.onerror=res;document.head.appendChild(s);});
+  return T3_TRY;}
+/* لو المحرك لسه بيتحمّل: نستناه ونعيد نفس الضغطة. بعد أول محاولة بنكمّل حتى لو فشل */
+function with3D(el){if(window.THREE||T3_TRY&&T3_TRY._done)return false;
+  need3D().then(()=>{T3_TRY._done=1;el.click();});return true;}
+(window.requestIdleCallback||(f=>setTimeout(f,1200)))(()=>need3D(),{timeout:3000});
 function needXLSX(){return window.XLSX?Promise.resolve():new Promise((res,rej)=>{
   const s=document.createElement("script");s.src="lib/xlsx.full.min.js";s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
 function exportRegister(){LOG("evExport",t("mXlsx"));const q=pl(),rows=regRows(q);
@@ -5388,7 +5398,7 @@ function symStep(d){P.cfg.sym=Math.min(2,Math.max(.3,Math.round(((P.cfg.sym||.6)
   lblSym.textContent=ar(P.cfg.sym.toFixed(1)).replace(".",L==="ar"?"٫":".");render();}
 document.getElementById("btnSymM").onclick=()=>symStep(-.1);
 document.getElementById("btnSymP").onclick=()=>symStep(.1);
-document.getElementById("btnPng").onclick=()=>{LOG("evExport",t("bPng"));const q=pl();
+document.getElementById("btnPng").onclick=e=>{if(with3D(e.currentTarget))return;LOG("evExport",t("bPng"));const q=pl();
   const c=exportSheet(q,2000,opCust.checked);
   if(!c){alert(t("aNoPlan"));return;}
   const nm=(P.name||t("filePlan"))+(P.ref?" - "+P.ref:"");
@@ -5594,11 +5604,12 @@ function hmDoc(){
   a.download=(q.name||P.name||"heatmap")+" - Temperature Mapping Report.doc";
   a.click();
   LOG("evExport","Word");}
-btnHmDoc.onclick=hmDoc;
+btnHmDoc.onclick=e=>{if(with3D(e.currentTarget))return;hmDoc();};
 
 /* تبديل العرض */
 document.querySelectorAll("#segView button").forEach(b=>b.onclick=()=>{
   const on=b.dataset.v==="3";
+  if(on&&with3D(b))return;
   if(on&&!pl().zones.length){
     if(IMG[pl().id]){smartRun(()=>{if(pl().zones.length)b.click();});return;}
     alert(t("v3Need"));return;}
@@ -5671,7 +5682,7 @@ document.getElementById("btnCopy").onclick=()=>{
     ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();
     try{document.execCommand("copy");done();}catch(e){alert(s);}document.body.removeChild(ta);};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(s).then(done,fb);else fb();};
-document.getElementById("btnPdf").onclick=()=>{LOG("evExport","PDF");
+document.getElementById("btnPdf").onclick=e=>{if(with3D(e.currentTarget))return;LOG("evExport","PDF");
   const q=pl(),c=exportSheet(q,2400,opCust.checked);
   if(!c){alert(t("aNoPlan"));return;}
   toast(t("tPdfWait"));
