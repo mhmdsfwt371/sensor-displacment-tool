@@ -1538,5 +1538,10 @@
   initFactory();
 })();
 </script>
+<script>
+/* نفس service worker الأداة: الصفحة تشتغل أوفلاين ومكتباتها تتحمّل من الذاكرة */
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0)
+  navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
 </body>
 </html>
